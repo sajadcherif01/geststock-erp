@@ -1453,6 +1453,13 @@ function renderAccountPanel(type,title){
           </label>
         </div>
       </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;margin:4px 0 12px;padding-top:10px;border-top:1px solid #bfdbfe">
+        <label style="display:flex;align-items:center;gap:7px;cursor:pointer;font-size:12px;font-weight:600"><input id="${type}-print-ca" type="checkbox" checked> Chiffre d'affaires / total</label>
+        <label style="display:flex;align-items:center;gap:7px;cursor:pointer;font-size:12px;font-weight:600"><input id="${type}-print-qty" type="checkbox" checked> Quantité totale</label>
+        <label style="display:flex;align-items:center;gap:7px;cursor:pointer;font-size:12px;font-weight:600"><input id="${type}-print-surface" type="checkbox" checked> Superficie totale</label>
+        <label style="display:flex;align-items:center;gap:7px;cursor:pointer;font-size:12px;font-weight:600"><input id="${type}-print-ops-detail" type="checkbox" checked> Détail des ${type==='supplier'?'achats':'opérations'}</label>
+        <label style="display:flex;align-items:center;gap:7px;cursor:pointer;font-size:12px;font-weight:600"><input id="${type}-print-payments-detail" type="checkbox" checked> Tableau des paiements</label>
+      </div>
       <div style="display:flex;gap:8px">
         <button class="btn primary" onclick="printAccount('${type}')">Imprimer</button>
         <button class="btn" onclick="document.getElementById('${type}-print-options').style.display='none'">Annuler</button>
@@ -2450,6 +2457,11 @@ function buildAccountReportHTML(type){
   const fromVal=$(type+'-print-from')?.value||'';
   const toVal=$(type+'-print-to')?.value||'';
   const hidePm2=$(type+'-print-hide-pm2')?.checked||false;
+  const showCA=$(type+'-print-ca')?.checked??true;
+  const showQuantity=$(type+'-print-qty')?.checked??true;
+  const showSurface=$(type+'-print-surface')?.checked??true;
+  const showOpsDetail=$(type+'-print-ops-detail')?.checked??true;
+  const showPaymentsDetail=$(type+'-print-payments-detail')?.checked??true;
   const filteredOps=sortAccountReportRowsByDate(sum.ops.filter(x=>{if(!x.date)return true;if(fromVal&&x.date<fromVal)return false;if(toVal&&x.date>toVal)return false;return true}));
   const filteredPay=sortAccountReportRowsByDate(sum.payments.filter(p=>{if(!p.date)return true;if(fromVal&&p.date<fromVal)return false;if(toVal&&p.date>toVal)return false;return true}));
   const totalSalesFiltered=filteredOps.reduce((s,x)=>x.isBuyback?s:s+num(x.total),0);
@@ -2459,10 +2471,20 @@ function buildAccountReportHTML(type){
   const totalSurfaceFiltered=filteredOps.reduce((s,x)=>s+surface(x.length,x.width,x.qty),0);
   const totalPayFiltered=filteredPay.reduce((s,p)=>{if(p.deductNow===false)return p.paidStatus==='paid'?s+num(p.amount):s;return s+num(p.amount)},0);
   const periodLabel=fromVal||toVal?`${fromVal||'début'} -> ${toVal||'aujourd\'hui'}`:'Toutes les dates';
+  const documentTypes=type==='client'?['sale','buyback']:['purchase'];
+  const documentSummaries=(db.documents||[]).filter(doc=>doc.party===name&&documentTypes.includes(doc.type)&&(!fromVal||doc.date>=fromVal)&&(!toVal||doc.date<=toVal)).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+  const blRows=documentSummaries.map(doc=>{const totals=documentTotals(doc);return`<tr><td>${h(doc.date)}</td><td><strong>${h(doc.reference)}</strong></td><td>${h(doc.title||'BL')}</td><td>${totals.quantity}</td><td>${sqm(totals.surface)}</td>${showCA?`<td>${dh(totals.amount)}</td>`:''}</tr>`}).join('')||`<tr><td colspan="${showCA?6:5}" style="text-align:center;color:#9ca3af;padding:12px">Aucun BL créé pour cette période.</td></tr>`;
   const opsRows=filteredOps.map((x,i)=>{const dim=`${x.length||0} x ${x.width||0} cm`;const pm2=hidePm2?'':`<td>${dh(x.pm2)}/m2</td>`;return`<tr><td>${i+1}</td><td>${x.date}</td><td>${operationKind(x)}</td><td>${x.article}</td><td>${x.color||'-'}</td><td>${dim}</td><td>${siteName(x.site)}</td><td>${x.qty}</td><td>${sqm(surface(x.length,x.width,x.qty))}</td>${pm2}<td style="color:${x.isBuyback?'#dc2626':'inherit'}">${x.isBuyback?'-'+dh(x.total):dh(x.total)}</td></tr>`}).join('')||`<tr><td colspan="${hidePm2?9:10}" style="text-align:center;color:#9ca3af;padding:12px">Aucune opération sur cette période</td></tr>`;
   const payRows=filteredPay.map((p,i)=>`<tr><td>${i+1}</td><td>${p.date}</td><td>${dh(p.amount)}</td><td>${p.mode}</td><td>${p.due||'-'}</td><td>${paymentStatus(p)}</td><td>${p.note||'-'}</td></tr>`).join('')||'<tr><td colspan="7" style="text-align:center;color:#9ca3af;padding:12px">Aucun paiement sur cette période</td></tr>';
   const opsHead=hidePm2?'<th>#</th><th>Date</th><th>Article</th><th>Couleur</th><th>Dimensions</th><th>Site</th><th>Qté</th><th>Surface</th><th>Total</th>':'<th>#</th><th>Date</th><th>Article</th><th>Couleur</th><th>Dimensions</th><th>Site</th><th>Qté</th><th>Surface</th><th>Prix m2</th><th>Total</th>';
   const opsTotalColspan=hidePm2?9:10;
+  const summaryCards=[
+    ...(showQuantity?[`<div class="card"><div class="k">Quantité totale</div><div class="v">${totalQuantityFiltered}</div></div>`]:[]),
+    ...(showSurface?[`<div class="card"><div class="k">Superficie totale</div><div class="v">${sqm(totalSurfaceFiltered)}</div></div>`]:[]),
+    ...(showCA?[`<div class="card"><div class="k">${type==='client'?'Chiffre d’affaires':'Total achats'}</div><div class="v">${dh(type==='client'?totalSalesFiltered:totalOpsFiltered)}</div></div>`]:[]),
+    ...(showPaymentsDetail?[`<div class="card"><div class="k">Paiements période</div><div class="v">${dh(totalPayFiltered)}</div></div>`]:[]),
+    `<div class="card ${sum.balance>0?'green':'red'}"><div class="k">Solde global restant</div><div class="v" style="color:${sum.balance>0?'#059669':'#dc2626'}">${dh(sum.balance)}</div></div>`
+  ];
   const dateStr=new Date().toLocaleDateString('fr-MA',{day:'2-digit',month:'long',year:'numeric'});
   const timeStr=new Date().toLocaleTimeString('fr-MA');
   return {init:dh(sum.init),balance:dh(sum.balance),html:`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${name} - ${periodLabel}</title>
@@ -2486,14 +2508,12 @@ th{background:#1e2a26;color:#fffdf7;padding:7px 8px;text-align:left;border:1px s
 td{border:1px solid #d8d1b8;padding:6px 8px;font-size:11.5px;vertical-align:middle;color:#1e2a26}
 tfoot td{background:#f1e7ce;font-weight:700;color:#1e2a26}tr:nth-child(even) td{background:#fbf9ef}
 .footer{margin-top:22px;padding-top:10px;border-top:1px solid #cbc4a8;font-size:10px;color:#59665e;text-align:center}
-@media print{body{padding:0;background:#fff}.cards{grid-template-columns:repeat(5,1fr)}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+@media print{body{padding:0;background:#fff}.cards{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style></head><body>
 <div class="header"><div class="header-left"><h1>${type==='client'?'Compte client':'Compte fournisseur'} - ${name}</h1><p>Ville : ${entity?.city||'-'}</p><div class="period-badge">Periode : ${periodLabel}</div></div><div class="header-right">Imprime le ${dateStr}<br>a ${timeStr}<br>${hidePm2?'<span style="color:#d97706;font-weight:600">Prix m2 masque</span>':''}</div></div>
-<div class="cards">${type==='client'?`<div class="card"><div class="k">Quantité totale</div><div class="v">${totalQuantityFiltered}</div></div><div class="card"><div class="k">Superficie totale</div><div class="v">${sqm(totalSurfaceFiltered)}</div></div>`:`<div class="card"><div class="k">Solde initial</div><div class="v">${dh(sum.init)}</div></div>`}<div class="card"><div class="k">${type==='client'?'Total ventes':'Operations'}</div><div class="v">${dh(type==='client'?totalSalesFiltered:totalOpsFiltered)}</div></div>${type==='client'&&totalBuybacksFiltered>0?`<div class="card" style="border-color:#fca5a5"><div class="k">Total rachats</div><div class="v" style="color:#dc2626">-${dh(totalBuybacksFiltered)}</div></div>`:''}<div class="card"><div class="k">Paiements (periode)</div><div class="v">${dh(totalPayFiltered)}</div></div><div class="card ${sum.balance>0?'green':'red'}"><div class="k">Solde global restant</div><div class="v" style="color:${sum.balance>0?'#059669':'#dc2626'}">${dh(sum.balance)}</div></div></div>
-<h2>Operations <span>(${filteredOps.length} ligne(s)${fromVal||toVal?' - periode filtree':''})</span></h2>
-<table><thead><tr>${opsHead.replace('<th>Article</th>','<th>Type</th><th>Article/Frais</th>')}</tr></thead><tbody>${opsRows}</tbody><tfoot><tr><td colspan="${opsTotalColspan}"><strong>TOTAL OPERATIONS</strong></td><td><strong>${dh(totalOpsFiltered)}</strong></td></tr></tfoot></table>
-<h2>Paiements <span>(${filteredPay.length} ligne(s)${fromVal||toVal?' - periode filtree':''})</span></h2>
-<table><thead><tr><th>#</th><th>Date</th><th>Montant</th><th>Mode</th><th>Echeance</th><th>Statut</th><th>Remarque</th></tr></thead><tbody>${payRows}</tbody><tfoot><tr><td colspan="2"><strong>TOTAL PAIEMENTS</strong></td><td><strong>${dh(totalPayFiltered)}</strong></td><td colspan="4"></td></tr></tfoot></table>
+<div class="cards">${summaryCards.join('')}</div>
+${showOpsDetail?`<h2>${type==='supplier'?'Achats':'Opérations'} <span>(${filteredOps.length} ligne(s)${fromVal||toVal?' - période filtrée':''})</span></h2><table><thead><tr>${opsHead.replace('<th>Article</th>','<th>Type</th><th>Article/Frais</th>')}</tr></thead><tbody>${opsRows}</tbody><tfoot><tr><td colspan="${opsTotalColspan}"><strong>TOTAL ${type==='supplier'?'ACHATS':'OPÉRATIONS'}</strong></td><td><strong>${dh(totalOpsFiltered)}</strong></td></tr></tfoot></table>`:`<h2>Références BL <span>(${documentSummaries.length} BL / document(s))</span></h2><table><thead><tr><th>Date</th><th>Référence</th><th>Document</th><th>Quantité</th><th>Superficie</th>${showCA?'<th>Montant</th>':''}</tr></thead><tbody>${blRows}</tbody></table>`}
+${showPaymentsDetail?`<h2>Paiements <span>(${filteredPay.length} ligne(s)${fromVal||toVal?' - période filtrée':''})</span></h2><table><thead><tr><th>#</th><th>Date</th><th>Montant</th><th>Mode</th><th>Échéance</th><th>Statut</th><th>Remarque</th></tr></thead><tbody>${payRows}</tbody><tfoot><tr><td colspan="2"><strong>TOTAL PAIEMENTS</strong></td><td><strong>${dh(totalPayFiltered)}</strong></td><td colspan="4"></td></tr></tfoot></table>`:''}
 <div class="footer">SayfoFlex - Document genere le ${dateStr} a ${timeStr} | Periode : ${periodLabel}</div>
 </body></html>`,name,filteredOps,filteredPay,totalOpsFiltered,totalPayFiltered,fromVal,toVal,periodLabel,totalSalesFiltered,totalBuybacksFiltered};
 }
